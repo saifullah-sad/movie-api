@@ -1,8 +1,11 @@
+require("dotenv").config();
+
 const express = require("express");
 const morgan = require("morgan");
+const pool = require("./db");
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3001;
 
 app.use(express.json());
 
@@ -13,16 +16,6 @@ function simpleLogger(req, res, next) {
 
 app.use(morgan("dev"));
 
-let movies = [
-  { id: 1, title: "Inception", year: 2010, genre: "Sci-Fi" },
-  { id: 2, title: "The Matrix", year: 1999, genre: "Sci-Fi" },
-  { id: 3, title: "Parasite", year: 2019, genre: "Thriller" },
-  { id: 4, title: "Interstellar", year: 2014, genre: "Sci-Fi" },
-  { id: 5, title: "Gladiator", year: 2000, genre: "Action" },
-];
-
-let nextId = Math.max(...movies.map((m) => m.id)) + 1;
-
 function validateMovie(body, partial = false) {
   const errors = [];
   const maximumYear = new Date().getFullYear() + 5;
@@ -31,11 +24,27 @@ function validateMovie(body, partial = false) {
     errors.push("title is required");
   }
 
-  if (
-    body.title !== undefined &&
-    (typeof body.title !== "string" || body.title.trim().length === 0)
-  ) {
-    errors.push("title must be a non-empty string");
+  if (body.title !== undefined) {
+    if (typeof body.title !== "string" || body.title.trim().length === 0) {
+      errors.push("title must be a non-empty string");
+    } else if (body.title.trim().length > 200) {
+      errors.push("title must be at most 200 characters");
+    }
+  }
+
+  if (!partial && body.director === undefined) {
+    errors.push("director is required");
+  }
+
+  if (body.director !== undefined) {
+    if (
+      typeof body.director !== "string" ||
+      body.director.trim().length === 0
+    ) {
+      errors.push("director must be a non-empty string");
+    } else if (body.director.trim().length > 200) {
+      errors.push("director must be at most 200 characters");
+    }
   }
 
   if (!partial && body.year === undefined) {
@@ -49,17 +58,6 @@ function validateMovie(body, partial = false) {
       body.year > maximumYear)
   ) {
     errors.push("year must be a valid integer");
-  }
-
-  if (!partial && body.genre === undefined) {
-    errors.push("genre is required");
-  }
-
-  if (
-    body.genre !== undefined &&
-    (typeof body.genre !== "string" || body.genre.trim().length === 0)
-  ) {
-    errors.push("genre must be a non-empty string");
   }
 
   return errors;
@@ -84,161 +82,326 @@ function sendMovieNotFound(res) {
   });
 }
 
-function findMovieIndex(idParam) {
+function parseId(idParam) {
+  if (!/^\d+$/.test(idParam)) {
+    return null;
+  }
+
   const id = Number(idParam);
-  return movies.findIndex((m) => m.id === id);
+
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
+    return null;
+  }
+
+  return id;
 }
 
-// GET /movies - return movies
-app.get("/movies", (req, res) => {
-  const { genre, minYear, sort } = req.query;
-  const details = [];
+function sendInvalidId(res) {
+  return res.status(400).json({
+    error: {
+      code: "INVALID_ID",
+      message: "Movie id must be a positive whole number",
+    },
+  });
+}
 
-  if (
-    genre !== undefined &&
-    (typeof genre !== "string" || genre.trim().length === 0)
-  ) {
-    details.push("genre must be a non-empty string");
-  }
+// GET /health/database - check the database connection
+app.get("/health/database", async (req, res, next) => {
+  try {
+    const result = await pool.query("SELECT NOW() AS database_time");
 
-  let minYearNumber;
-  if (minYear !== undefined) {
-    if (typeof minYear !== "string" || !/^\d+$/.test(minYear.trim())) {
-      details.push("minYear must be a whole number");
-    } else {
-      minYearNumber = Number(minYear.trim());
-    }
-  }
-
-  if (sort !== undefined && sort !== "year" && sort !== "title") {
-    details.push("sort must be year or title");
-  }
-
-  if (details.length > 0) {
-    return res.status(400).json({
-      error: {
-        code: "INVALID_QUERY_PARAMETER",
-        message: "Query parameters are invalid",
-        details: details,
-      },
+    res.json({
+      status: "ok",
+      databaseTime: result.rows[0].database_time,
     });
+  } catch (error) {
+    next(error);
   }
-
-  let result = [...movies];
-
-  if (genre !== undefined) {
-    const wantedGenre = genre.trim().toLowerCase();
-    result = result.filter((m) => m.genre.toLowerCase() === wantedGenre);
-  }
-
-  if (minYearNumber !== undefined) {
-    result = result.filter((m) => m.year >= minYearNumber);
-  }
-
-  if (sort === "year") {
-    result.sort((a, b) => a.year - b.year);
-  } else if (sort === "title") {
-    result.sort((a, b) => a.title.localeCompare(b.title));
-  }
-
-  res.status(200).json(result);
 });
 
-// GET /movies/:id
-app.get("/movies/:id", (req, res) => {
-  const index = findMovieIndex(req.params.id);
+// GET /movies - return movies from PostgreSQL
+app.get("/movies", async (req, res, next) => {
+  try {
+    const { director, year, minYear, sortBy } = req.query;
+    const details = [];
 
-  if (index === -1) {
-    return sendMovieNotFound(res);
+    if (
+      director !== undefined &&
+      (typeof director !== "string" || director.trim().length === 0)
+    ) {
+      details.push("director must be a non-empty string");
+    }
+
+    let yearNumber;
+    if (year !== undefined) {
+      if (typeof year !== "string" || !/^\d{1,4}$/.test(year.trim())) {
+        details.push("year must be a whole number");
+      } else {
+        yearNumber = Number(year.trim());
+      }
+    }
+
+    let minYearNumber;
+    if (minYear !== undefined) {
+      if (typeof minYear !== "string" || !/^\d{1,4}$/.test(minYear.trim())) {
+        details.push("minYear must be a whole number");
+      } else {
+        minYearNumber = Number(minYear.trim());
+      }
+    }
+
+    // Allow-list: only these names can become part of the SQL text
+    const sortColumns = {
+      id: "id",
+      year: "release_year",
+      title: "title",
+    };
+
+    if (sortBy !== undefined && !Object.hasOwn(sortColumns, sortBy)) {
+      details.push("sortBy must be id, year or title");
+    }
+
+    if (details.length > 0) {
+      return res.status(400).json({
+        error: {
+          code: "INVALID_QUERY_PARAMETER",
+          message: "Query parameters are invalid",
+          details: details,
+        },
+      });
+    }
+
+    const conditions = [];
+    const values = [];
+
+    if (director !== undefined) {
+      values.push(director.trim());
+      conditions.push(`LOWER(director) = LOWER($${values.length})`);
+    }
+
+    if (yearNumber !== undefined) {
+      values.push(yearNumber);
+      conditions.push(`release_year = $${values.length}`);
+    }
+
+    if (minYearNumber !== undefined) {
+      values.push(minYearNumber);
+      conditions.push(`release_year >= $${values.length}`);
+    }
+
+    const whereClause =
+      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    const orderColumn = sortColumns[sortBy || "id"];
+
+    const result = await pool.query(
+      `SELECT
+          id,
+          title,
+          director,
+          release_year AS year
+       FROM movies
+       ${whereClause}
+       ORDER BY ${orderColumn}, id`,
+      values
+    );
+
+    res.status(200).json(result.rows);
+  } catch (error) {
+    next(error);
   }
-
-  res.status(200).json(movies[index]);
 });
 
-// POST /movies
-app.post("/movies", (req, res) => {
-  const body = req.body || {};
-  const errors = validateMovie(body, false);
+// GET /movies/:id - return one movie from PostgreSQL
+app.get("/movies/:id", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
 
-  if (errors.length > 0) {
-    return sendValidationError(res, errors);
+    if (id === null) {
+      return sendInvalidId(res);
+    }
+
+    const result = await pool.query(
+      `SELECT
+          id,
+          title,
+          director,
+          release_year AS year
+       FROM movies
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return sendMovieNotFound(res);
+    }
+
+    res.status(200).json(result.rows[0]);
+  } catch (error) {
+    next(error);
   }
-
-  const newMovie = {
-    id: nextId,
-    title: body.title.trim(),
-    year: body.year,
-    genre: body.genre.trim(),
-  };
-
-  nextId += 1;
-  movies.push(newMovie);
-
-  res.status(201).json(newMovie);
 });
 
-// PUT /movies/:id
-app.put("/movies/:id", (req, res) => {
-  const index = findMovieIndex(req.params.id);
+// POST /movies - create a movie in PostgreSQL
+app.post("/movies", async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const errors = validateMovie(body, false);
 
-  if (index === -1) {
-    return sendMovieNotFound(res);
+    if (errors.length > 0) {
+      return sendValidationError(res, errors);
+    }
+
+    const result = await pool.query(
+      `INSERT INTO movies (title, director, release_year)
+       VALUES ($1, $2, $3)
+       RETURNING
+          id,
+          title,
+          director,
+          release_year AS year`,
+      [body.title.trim(), body.director.trim(), body.year]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    next(error);
   }
-
-  const body = req.body || {};
-  const errors = validateMovie(body, false);
-
-  if (errors.length > 0) {
-    return sendValidationError(res, errors);
-  }
-
-  const replacedMovie = {
-    id: movies[index].id,
-    title: body.title.trim(),
-    year: body.year,
-    genre: body.genre.trim(),
-  };
-
-  movies[index] = replacedMovie;
-
-  res.status(200).json(replacedMovie);
 });
 
-// PATCH /movies/:id
-app.patch("/movies/:id", (req, res) => {
-  const index = findMovieIndex(req.params.id);
+// PUT /movies/:id - full replacement
+app.put("/movies/:id", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
 
-  if (index === -1) {
-    return sendMovieNotFound(res);
+    if (id === null) {
+      return sendInvalidId(res);
+    }
+
+    const body = req.body || {};
+    const errors = validateMovie(body, false);
+
+    if (errors.length > 0) {
+      return sendValidationError(res, errors);
+    }
+
+    const result = await pool.query(
+      `UPDATE movies
+       SET
+          title = $1,
+          director = $2,
+          release_year = $3
+       WHERE id = $4
+       RETURNING
+          id,
+          title,
+          director,
+          release_year AS year`,
+      [body.title.trim(), body.director.trim(), body.year, id]
+    );
+
+    if (result.rows.length === 0) {
+      return sendMovieNotFound(res);
+    }
+
+    res.status(200).json(result.rows[0]);
+  } catch (error) {
+    next(error);
   }
+});
 
-  const body = req.body || {};
-  const errors = validateMovie(body, true);
+// PATCH /movies/:id - partial update with controlled dynamic SQL
+app.patch("/movies/:id", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
 
-  if (errors.length > 0) {
-    return sendValidationError(res, errors);
+    if (id === null) {
+      return sendInvalidId(res);
+    }
+
+    const body = req.body || {};
+    const errors = validateMovie(body, true);
+
+    if (errors.length > 0) {
+      return sendValidationError(res, errors);
+    }
+
+    // Allow-list: only these column names can become part of the SQL text
+    const allowedFields = {
+      title: "title",
+      director: "director",
+      year: "release_year",
+    };
+
+    const setClauses = [];
+    const values = [];
+
+    for (const [bodyField, column] of Object.entries(allowedFields)) {
+      if (body[bodyField] !== undefined) {
+        const value =
+          typeof body[bodyField] === "string"
+            ? body[bodyField].trim()
+            : body[bodyField];
+
+        values.push(value);
+        setClauses.push(`${column} = $${values.length}`);
+      }
+    }
+
+    if (setClauses.length === 0) {
+      return sendValidationError(res, [
+        "at least one of title, director or year must be provided",
+      ]);
+    }
+
+    values.push(id);
+
+    const result = await pool.query(
+      `UPDATE movies
+       SET ${setClauses.join(", ")}
+       WHERE id = $${values.length}
+       RETURNING
+          id,
+          title,
+          director,
+          release_year AS year`,
+      values
+    );
+
+    if (result.rows.length === 0) {
+      return sendMovieNotFound(res);
+    }
+
+    res.status(200).json(result.rows[0]);
+  } catch (error) {
+    next(error);
   }
-
-  const movie = movies[index];
-
-  if (body.title !== undefined) movie.title = body.title.trim();
-  if (body.year !== undefined) movie.year = body.year;
-  if (body.genre !== undefined) movie.genre = body.genre.trim();
-
-  res.status(200).json(movie);
 });
 
 // DELETE /movies/:id
-app.delete("/movies/:id", (req, res) => {
-  const index = findMovieIndex(req.params.id);
+app.delete("/movies/:id", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
 
-  if (index === -1) {
-    return sendMovieNotFound(res);
+    if (id === null) {
+      return sendInvalidId(res);
+    }
+
+    const result = await pool.query(
+      `DELETE FROM movies
+       WHERE id = $1
+       RETURNING id`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return sendMovieNotFound(res);
+    }
+
+    res.status(204).send();
+  } catch (error) {
+    next(error);
   }
-
-  movies.splice(index, 1);
-
-  res.status(204).send();
 });
 
 // Unknown route middleware

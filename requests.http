@@ -1,114 +1,106 @@
-# Movie API tests (Week 2)
-# To repeat the tests: stop the server (Ctrl + C), start it again with "node app.js"
-# so that the data is reset to the 5 starting movies, then run the requests.
-# Tests 12-22 (filter and sort) were run on the fresh 5 starting movies.
+@baseUrl = http://localhost:3001
 
-### 1. Get all movies
-GET http://localhost:3000/movies
+### 1. Database health (200)
+GET {{baseUrl}}/health/database
 
-### 2. Get one existing movie
-GET http://localhost:3000/movies/1
+### 2. GET all movies (200)
+GET {{baseUrl}}/movies
 
-### 3. Get a missing movie
-GET http://localhost:3000/movies/999
+### 3. GET one existing movie (200)
+GET {{baseUrl}}/movies/1
 
-### 4. Create a valid movie
-POST http://localhost:3000/movies
+### 4. GET missing movie (404)
+GET {{baseUrl}}/movies/999
+
+### 5. GET invalid id (400)
+GET {{baseUrl}}/movies/abc
+
+### 6. Filter by director (200)
+GET {{baseUrl}}/movies?director=christopher%20nolan
+
+### 7. Filter by year (200)
+GET {{baseUrl}}/movies?year=1999
+
+### 8. Sort by title (200)
+GET {{baseUrl}}/movies?sortBy=title
+
+### 9. Sort by year (200)
+GET {{baseUrl}}/movies?sortBy=year
+
+### 10. Invalid sortBy (400)
+GET {{baseUrl}}/movies?sortBy=director
+
+### 11. POST valid movie (201)
+# @name createMovie
+POST {{baseUrl}}/movies
 Content-Type: application/json
 
 {
   "title": "Arrival",
-  "year": 2016,
-  "genre": "Sci-Fi"
+  "director": "Denis Villeneuve",
+  "year": 2016
 }
 
-### 5. Create an invalid movie
-POST http://localhost:3000/movies
+### 12. POST invalid movie (400)
+POST {{baseUrl}}/movies
 Content-Type: application/json
 
 {
-  "title": "",
-  "year": "not a number"
+  "title": "No Director",
+  "year": "2016"
 }
 
-### 6. Replace a movie with PUT
-PUT http://localhost:3000/movies/1
+### 13. PUT complete (200)
+PUT {{baseUrl}}/movies/{{createMovie.response.body.$.id}}
 Content-Type: application/json
 
 {
-  "title": "Inception: Updated Edition",
-  "year": 2010,
-  "genre": "Sci-Fi"
+  "title": "Arrival (replaced)",
+  "director": "Denis Villeneuve",
+  "year": 2017
 }
 
-### 7. Invalid incomplete PUT
-PUT http://localhost:3000/movies/1
+### 14. PUT incomplete (400)
+PUT {{baseUrl}}/movies/{{createMovie.response.body.$.id}}
 Content-Type: application/json
 
 {
-  "title": "The Matrix"
+  "title": "Only Title"
 }
 
-### 8. Partially update a movie with PATCH
-PATCH http://localhost:3000/movies/1
+### 15. PUT missing movie (404)
+PUT {{baseUrl}}/movies/999
 Content-Type: application/json
 
 {
-  "year": 2011
+  "title": "Ghost",
+  "director": "Nobody",
+  "year": 2000
 }
 
-### 9. Invalid PATCH
-PATCH http://localhost:3000/movies/1
+### 16. PATCH one field (200)
+PATCH {{baseUrl}}/movies/{{createMovie.response.body.$.id}}
 Content-Type: application/json
 
 {
-  "year": "abc"
+  "year": 2016
 }
 
-### 10. Delete an existing movie
-DELETE http://localhost:3000/movies/5
-
-### 11. Delete the same movie again
-DELETE http://localhost:3000/movies/5
-
-### 12. Filter by genre
-GET http://localhost:3000/movies?genre=Sci-Fi
-
-### 13. Filter by genre (lower case, must give the same result)
-GET http://localhost:3000/movies?genre=sci-fi
-
-### 14. Filter by minimum year
-GET http://localhost:3000/movies?minYear=2000
-
-### 15. Filter by genre and minimum year
-GET http://localhost:3000/movies?genre=Sci-Fi&minYear=2000
-
-### 16. Sort by year
-GET http://localhost:3000/movies?sort=year
-
-### 17. Sort by title
-GET http://localhost:3000/movies?sort=title
-
-### 18. Filter and sort together
-GET http://localhost:3000/movies?genre=Sci-Fi&minYear=2000&sort=year
-
-### 19. No movie matches (empty array)
-GET http://localhost:3000/movies?genre=Horror
-
-### 20. Invalid minYear
-GET http://localhost:3000/movies?minYear=invalid
-
-### 21. Invalid sort value
-GET http://localhost:3000/movies?sort=rating
-
-### 22. Original order is unchanged after sorting
-GET http://localhost:3000/movies
-
-### 23. Unknown route
-GET http://localhost:3000/does-not-exist
-
-### 24. Broken JSON in the request body (error-handling middleware)
-POST http://localhost:3000/movies
+### 17. PATCH empty body (400)
+PATCH {{baseUrl}}/movies/{{createMovie.response.body.$.id}}
 Content-Type: application/json
 
-{ "title": "Broken movie",
+{}
+
+### 18. DELETE movie (204)
+DELETE {{baseUrl}}/movies/{{createMovie.response.body.$.id}}
+
+### 19. DELETE same movie again (404)
+DELETE {{baseUrl}}/movies/{{createMovie.response.body.$.id}}
+
+### 20. Broken JSON on purpose (400 INVALID_JSON)
+POST {{baseUrl}}/movies
+Content-Type: application/json
+
+{
+  "title": "Broken",
