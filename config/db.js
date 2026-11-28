@@ -1,6 +1,6 @@
-const { Pool } = require("pg");
+import pg from "pg";
 
-const pool = new Pool({
+const pool = new pg.Pool({
     host: process.env.PGHOST,
     port: Number(process.env.PGPORT),
     database: process.env.PGDATABASE,
@@ -8,4 +8,4 @@ const pool = new Pool({
     password: process.env.PGPASSWORD
 });
 
-module.exports = pool;
+export default pool;

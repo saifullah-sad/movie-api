@@ -104,3 +104,16 @@ Content-Type: application/json
 
 {
   "title": "Broken",
+
+### 21. Unknown route (404 ROUTE_NOT_FOUND)
+GET {{baseUrl}}/unknown
+
+### 22. PUT with invalid id (400 INVALID_ID)
+PUT {{baseUrl}}/movies/abc
+Content-Type: application/json
+
+{
+  "title": "X",
+  "director": "Y",
+  "year": 2000
+}
