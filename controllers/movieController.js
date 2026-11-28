@@ -1,62 +1,5 @@
 import * as movieModel from "../models/movieModel.js";
 
-function validateMovie(body, partial = false) {
-  const errors = [];
-  const maximumYear = new Date().getFullYear() + 5;
-
-  if (!partial && body.title === undefined) {
-    errors.push("title is required");
-  }
-
-  if (body.title !== undefined) {
-    if (typeof body.title !== "string" || body.title.trim().length === 0) {
-      errors.push("title must be a non-empty string");
-    } else if (body.title.trim().length > 200) {
-      errors.push("title must be at most 200 characters");
-    }
-  }
-
-  if (!partial && body.director === undefined) {
-    errors.push("director is required");
-  }
-
-  if (body.director !== undefined) {
-    if (
-      typeof body.director !== "string" ||
-      body.director.trim().length === 0
-    ) {
-      errors.push("director must be a non-empty string");
-    } else if (body.director.trim().length > 200) {
-      errors.push("director must be at most 200 characters");
-    }
-  }
-
-  if (!partial && body.year === undefined) {
-    errors.push("year is required");
-  }
-
-  if (
-    body.year !== undefined &&
-    (!Number.isInteger(body.year) ||
-      body.year < 1888 ||
-      body.year > maximumYear)
-  ) {
-    errors.push("year must be a valid integer");
-  }
-
-  return errors;
-}
-
-function sendValidationError(res, details) {
-  return res.status(400).json({
-    error: {
-      code: "VALIDATION_ERROR",
-      message: "Movie data is invalid",
-      details: details,
-    },
-  });
-}
-
 function sendMovieNotFound(res) {
   return res.status(404).json({
     error: {
@@ -144,21 +87,10 @@ export async function getMovieById(req, res, next) {
   }
 }
 
-// POST /movies
+// POST /movies (req.body was already validated by Joi)
 export async function addMovie(req, res, next) {
   try {
-    const body = req.body || {};
-    const errors = validateMovie(body, false);
-
-    if (errors.length > 0) {
-      return sendValidationError(res, errors);
-    }
-
-    const movie = await movieModel.create({
-      title: body.title.trim(),
-      director: body.director.trim(),
-      year: body.year,
-    });
+    const movie = await movieModel.create(req.body);
 
     res.status(201).location(`/movies/${movie.id}`).json(movie);
   } catch (error) {
@@ -166,21 +98,10 @@ export async function addMovie(req, res, next) {
   }
 }
 
-// PUT /movies/:id
+// PUT /movies/:id (req.body was already validated by Joi)
 export async function replaceMovie(req, res, next) {
   try {
-    const body = req.body || {};
-    const errors = validateMovie(body, false);
-
-    if (errors.length > 0) {
-      return sendValidationError(res, errors);
-    }
-
-    const movie = await movieModel.replace(res.locals.movieId, {
-      title: body.title.trim(),
-      director: body.director.trim(),
-      year: body.year,
-    });
+    const movie = await movieModel.replace(res.locals.movieId, req.body);
 
     if (movie === null) {
       return sendMovieNotFound(res);
@@ -192,32 +113,10 @@ export async function replaceMovie(req, res, next) {
   }
 }
 
-// PATCH /movies/:id
+// PATCH /movies/:id (req.body was already validated by Joi)
 export async function updateMovie(req, res, next) {
   try {
-    const body = req.body || {};
-    const errors = validateMovie(body, true);
-
-    if (errors.length > 0) {
-      return sendValidationError(res, errors);
-    }
-
-    const updates = {};
-
-    for (const field of ["title", "director", "year"]) {
-      if (body[field] !== undefined) {
-        updates[field] =
-          typeof body[field] === "string" ? body[field].trim() : body[field];
-      }
-    }
-
-    if (Object.keys(updates).length === 0) {
-      return sendValidationError(res, [
-        "at least one of title, director or year must be provided",
-      ]);
-    }
-
-    const movie = await movieModel.update(res.locals.movieId, updates);
+    const movie = await movieModel.update(res.locals.movieId, req.body);
 
     if (movie === null) {
       return sendMovieNotFound(res);

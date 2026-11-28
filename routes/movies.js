@@ -8,14 +8,29 @@ import {
   deleteMovie,
 } from "../controllers/movieController.js";
 import validateMovieId from "../middleware/validateMovieId.js";
+import validateMovie from "../middleware/validateMovie.js";
+import {
+  movieCreateSchema,
+  movieUpdateSchema,
+} from "../validation/movieValidation.js";
 
 const router = express.Router();
 
 router.get("/", getMovies);
 router.get("/:id", validateMovieId, getMovieById);
-router.post("/", addMovie);
-router.put("/:id", validateMovieId, replaceMovie);
-router.patch("/:id", validateMovieId, updateMovie);
+router.post("/", validateMovie(movieCreateSchema), addMovie);
+router.put(
+  "/:id",
+  validateMovieId,
+  validateMovie(movieCreateSchema),
+  replaceMovie
+);
+router.patch(
+  "/:id",
+  validateMovieId,
+  validateMovie(movieUpdateSchema),
+  updateMovie
+);
 router.delete("/:id", validateMovieId, deleteMovie);
 
 export default router;

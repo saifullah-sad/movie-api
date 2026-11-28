@@ -117,3 +117,42 @@ Content-Type: application/json
   "director": "Y",
   "year": 2000
 }
+
+### 23. Wrong data type: year as a string (400)
+POST {{baseUrl}}/movies
+Content-Type: application/json
+
+{
+  "title": "Typed",
+  "director": "Someone",
+  "year": "2016"
+}
+
+### 24. Unknown property in POST (400)
+POST {{baseUrl}}/movies
+Content-Type: application/json
+
+{
+  "title": "Extra",
+  "director": "Someone",
+  "year": 2016,
+  "rating": 10
+}
+
+### 25. Unknown property in PATCH (400)
+PATCH {{baseUrl}}/movies/1
+Content-Type: application/json
+
+{
+  "rating": 10
+}
+
+### 26. Title with only spaces (400)
+POST {{baseUrl}}/movies
+Content-Type: application/json
+
+{
+  "title": "   ",
+  "director": "Someone",
+  "year": 2016
+}
